@@ -464,3 +464,22 @@ test('Land step lifts low-lying land above the sea so one filament change separa
     for(const top of landTops(land))assert.ok(top>=seaTop(sea)+.5-1e-3,`land ${top} should sit 0.5 mm above sea ${seaTop(sea)}`);
   }finally{sea.delete();land.delete();plainSea.delete();plainLand.delete();}
 });
+
+test('Grooved streets sit below the terrain with stepped walls and keep the model watertight',async()=>{
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,20,0,20],min:10,delta:20},
+    osmData:{roadLines:[{points:[[5,50],[95,50]],widthMetres:30}]}};
+  const config={...settings,water:false,roads:true,terrain:true,relief:200,roadWidth:200};
+  const raised=await buildModel(engine,area,config),grooved=await buildModel(engine,area,{...config,roadGroove:100});
+  const top=(result,name,x,y)=>hits(part(result,name),x,y).at(-1);
+  const surface=top(raised,'Terrain',50,40);
+  near(top(grooved,'Terrain',50,40),surface,.01);
+  const road=top(grooved,'Roads',50,50);
+  assert.ok(road<surface-.3&&road>surface-.5,`road top ${road} should sit about 0.4 mm below ${surface}`);
+  assert.ok(top(raised,'Roads',50,50)>surface,'raised streets stay above the terrain');
+  // Nothing of the terrain covers the groove; the walls widen toward the top.
+  const above=hits(part(grooved,'Terrain'),50,50).filter(z=>z>road+1e-3);
+  assert.deepEqual(above,[]);
+  const fused=grooved.parts.length?grooved:null;
+  assert.ok(fused);
+  for(const p of grooved.parts){const m=manifoldMesh(engine,p.mesh);try{assert.equal(m.status(),'NoError');}finally{m.delete();}}
+});

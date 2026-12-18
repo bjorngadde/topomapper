@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-> **Modified fork** of [zrnnn/topomapper](https://github.com/zrnnn/topomapper) by bjorngadde, for noncommercial use. Changes: elevation despike filter (removes needle/pyramid artifacts from damaged terrain samples) and a "Land step above water" option that lifts land above the lowest water level so a single filament change separates water from land.
+> **Modified fork** of [zrnnn/topomapper](https://github.com/zrnnn/topomapper) by bjorngadde, for noncommercial use. Changes: elevation despike filter (removes needle/pyramid artifacts from damaged terrain samples) and a "Land step above water" option that lifts land above the lowest water level so a single filament change separates water from land, and optional groove depth for streets and river lines (recessed channels with sloped edges, for painting).
 
 Turn a place into a map you can make. Draw a frame around a mountain, city or coastline, then create layered artwork for paper, a laser or a pen plotter, or a relief model for a 3D printer. Topomapper runs in your browser. The default data sources work without an account.
 

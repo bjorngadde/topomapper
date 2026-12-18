@@ -271,7 +271,39 @@ export function terrainReliefHeight(state,percent=100) {
   return state.terrainData.delta/metresPerMm*percent/100;
 }
 
+// Painted line work: a recessed channel with stepped (sloped) walls guides a
+// paint pen and holds a wash that can be wiped off the surrounding surface.
+export const GROOVE_DEPTH_MM=.4,GROOVE_TAPER_MM=.3,GROOVE_STEPS=3,MAX_GROOVE_MM=.8;
+const GROOVE_SETTINGS={roads:'roadGroove',rivers:'riverGroove'};
+export function grooveDepth(key,settings){
+  const pct=settings[GROOVE_SETTINGS[key]]??0;
+  return pct>0?Math.min(MAX_GROOVE_MM,GROOVE_DEPTH_MM*pct/100):0;
+}
+// Cut the stepped channel above each grooved line. The insert itself already
+// sits at the groove floor; each higher step widens the opening a little.
+export function grooveCutter(engine,profile,sections,keep,{waterMask,keepOut=[]}={}){
+  const slices=[];
+  const blocked=[waterMask,...keepOut].filter(section=>section&&!section.isEmpty());
+  for(const {key,section,riseMm} of sections){
+    if(!(riseMm<0)||!GROOVE_SETTINGS[key])continue;
+    const depth=-riseMm;
+    for(let step=0;step<GROOVE_STEPS;step++){
+      let plan=step?keep(section.offset(GROOVE_TAPER_MM*step/(GROOVE_STEPS-1),'Round')):section;
+      for(const mask of blocked)plan=keep(plan.subtract(mask));
+      if(plan.isEmpty())continue;
+      const floor=-depth+depth*step/GROOVE_STEPS;
+      const band=profile.band(z=>z+2,z=>z+floor);
+      slices.push(keep(band.intersect(keep(plan.extrude(profile.top+4)))));
+    }
+  }
+  if(!slices.length)return null;
+  const cutter=slices.length===1?slices[0]:keep(engine.Manifold.union(slices));
+  return cutter.isEmpty()?null:cutter;
+}
+
 export function surfaceRise(surface,state,settings){
+  const groove=grooveDepth(surface.key,settings);
+  if(groove)return -groove;
   if(!surface.rise)return 0;
   const rise=surface.rise*Math.max(state.wMm,state.hMm)/DEFAULT_PRINT_WIDTH;
   return (surface.key==='roads'?Math.min(.4,rise):rise)*settings[surface.height]/100;
@@ -507,6 +539,8 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
       }
     }
     const sections=surfaceSections(engine,input,settings,keep,{waterMask:profile.mask,buildingFootprints:[...buildingFootprints]});
+    // A shared inlay plane leaves only 0.5 mm of colour under shallow relief.
+    if(levelInlays)for(const layer of sections)if(layer.riseMm<0)layer.riseMm=Math.max(layer.riseMm,-.45);
     for(const layer of sections){
       const {section,riseMm,name,color,key}=layer;
       progress({percent:54+overlays.length*7,detail:`Building ${name} geometry`});
@@ -534,6 +568,14 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
         materials.push({layer,name,color,solid:part});
       }
     }
+    const grooved=new Set(sections.filter(layer=>layer.riseMm<0).map(layer=>layer.key));
+    const footprintPlan=buildingFootprints.size?keep(new engine.CrossSection([...buildingFootprints].flatMap(record=>record.polygons.flat()),'NonZero')):null;
+    const routePlan=sections.find(layer=>layer.key==='route')?.section;
+    const groove=grooved.size?grooveCutter(engine,profile,sections,keep,{waterMask:profile.mask,keepOut:[footprintPlan,routePlan]}):null;
+    if(groove)for(const part of materials){
+      if(grooved.has(part.layer)||part.layer==='buildings'||part.layer==='route')continue;
+      part.solid=keep(part.solid.subtract(groove));
+    }
     // Use the finished inserts as the cutters. A second extrusion of their
     // combined outline can disagree along slopes, islands and overhangs.
     const inserts=materials.map(part=>part.solid);
@@ -560,6 +602,10 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
         }
       }
     }
+    if(groove){
+      ground=keep(ground.subtract(groove));
+      if(ground.status()!=='NoError'||ground.isEmpty())throw new Error('The grooves could not be cut. Reduce the groove depth or disable it.');
+    }
     materials.unshift({layer:'terrain',name:settings.terrain?'Terrain':'Base',color:modelColor(settings,'terrain'),solid:ground});
     progress({detail:'Checking the final surface and material volumes'});
     // Join the original terrain and overlays for single-material exports.
@@ -568,7 +614,8 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     // The top of the lake insert is flush with the leveled terrain. Expose
     // its material explicitly on the fused colored preview.
     const waterInsert=materials.find(part=>part.layer==='water')?.solid;
-    const exteriorTerrain=colorMesh && waterInsert?keep(terrain.subtract(waterInsert)):terrain;
+    const outerTerrain=groove?keep(terrain.subtract(groove)):terrain;
+    const exteriorTerrain=colorMesh && waterInsert?keep(outerTerrain.subtract(waterInsert)):outerTerrain;
     const exterior=[{solid:exteriorTerrain,color:modelColor(settings,'terrain')},...materials.slice(1)];
     let fused=keep(Manifold.union(exterior.map(({solid,color})=>colorMesh?colored(solid,color):solid)));
     const insertVolume=materials.slice(1).reduce((sum,part)=>sum+part.solid.volume(),0);

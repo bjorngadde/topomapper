@@ -1,4 +1,4 @@
-import {modelInput,validateModelSettings,terrainReliefHeight,surfaceSections,layerBuilder,drapeSection,buildingMeshOptions,modelColor,MODEL_LAYERS,MATERIAL_INLAY_MM,BOTTOM_SKIN_MM} from './model.js';
+import {modelInput,validateModelSettings,terrainReliefHeight,surfaceSections,layerBuilder,drapeSection,buildingMeshOptions,modelColor,MODEL_LAYERS,MATERIAL_INLAY_MM,BOTTOM_SKIN_MM,grooveCutter} from './model.js';
 import {modelTerrain} from './water-surface.js';
 import {tryManifoldMesh} from './mesh.js';
 import {buildingMeshes,hillsideRoofs,MIN_ROOF_RISE_MM} from './building-mesh.js';
@@ -143,8 +143,12 @@ export function buildQuickModel(engine,state,settings,input,{displayOnly=false}=
     }
     const buildingFootprints=new Set();
     for(const {record,landmark} of buildings)if(!landmark)buildingFootprints.add(record);
-    const drape=layerBuilder(terrain,settings,keep,z=>z);
     const sections=surfaceSections(engine,input,settings,keep,{joinSegments,waterMask:terrain.mask,buildingFootprints:[...buildingFootprints]});
+    // Grooved lines sit below the surface; give their skins room underneath.
+    const grooved=sections.some(layer=>layer.riseMm<0);
+    const drape=layerBuilder(terrain,settings,keep,grooved?z=>z-MATERIAL_INLAY_MM:z=>z);
+    const groove=grooved?grooveCutter(engine,terrain,sections,keep,{waterMask:terrain.mask}):null;
+    const ground=groove?keep(terrain.ground.subtract(groove)):null;
     for(const {section,riseMm,key} of sections){
       // Draw the flush water together with the terrain below.
       if(key==='water')continue;
@@ -158,11 +162,11 @@ export function buildQuickModel(engine,state,settings,input,{displayOnly=false}=
       // faces already carry the real lake level or river gradient. Drawing
       // a second cap on the same plane produces diagonal streaks.
       const column=keep(wet.extrude(terrain.top+1));
-      const [water,dry]=terrain.ground.split(column);
+      const [water,dry]=(ground??terrain.ground).split(column);
       keep(water);keep(dry);
       add(solidMesh(dry),'terrain');
       add(solidMesh(water,'water'),'terrain');
-    }else if(terrain.mask) add(solidMesh(terrain.ground),'terrain');
+    }else if(terrain.mask||ground) add(solidMesh(ground??terrain.ground),'terrain');
     else {
       for(let i=terrain.mesh.topVertices;i<terrain.mesh.v.length;i++)terrain.mesh.v[i][2]=bottomZ;
       add(terrain.mesh,'terrain');
