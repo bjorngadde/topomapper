@@ -190,3 +190,14 @@ test('A full 300 mm map has a centered reference plate with brim clearance in bo
   assert.deepEqual(config.printable_area,['0x0','316x0','316x316','0x316']);
   assert.match(await zip.file('3D/3dmodel.model').async('string'),/<build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 8 8 0"\/>/);
 });
+
+test('Buildings below the removal size are dropped after grouping; landmarks and parts stay',async()=>{
+  const {dropSmallBuildings}=await import('../src/lib/model.js');
+  const square=(id,side,extra={})=>({id,polygons:[[[[0,0],[side,0],[side,side],[0,side],[0,0]]]],...extra});
+  const lod={buildings:[square('a',1),square('b',3),square('c',1,{landmark:true}),square('d',.5,{part:true})],stats:{shown:4}};
+  assert.equal(dropSmallBuildings(lod,0),lod);
+  const result=dropSmallBuildings(lod,4);
+  assert.deepEqual(result.buildings.map(b=>b.id),['b','c','d']);
+  assert.equal(result.stats.droppedSmall,1);
+  assert.equal(result.stats.shown,3);
+});

@@ -154,6 +154,15 @@ function printableBuildings(buildings,scaled,scale,settings,detail){
     omitted:lod.stats.omitted-represented-joined-covered,printBlocks:blocks.length,groupedFootprints:represented,
     joinedFootprints:joined,coveredFootprints:covered}};
 }
+// After grouping, whatever is still below the user's floor would print as a
+// speck. Landmarks and parts of larger buildings always stay.
+export function dropSmallBuildings(lod,minArea=0){
+  if(!(minArea>0))return lod;
+  const kept=lod.buildings.filter(b=>b.landmark||b.landmarkModel||b.part||
+    b.polygons.reduce((n,polygon)=>n+footprintArea(polygon),0)>=minArea);
+  const dropped=lod.buildings.length-kept.length;
+  return dropped?{buildings:kept,stats:{...lod.stats,shown:kept.length,droppedSmall:dropped}}:lod;
+}
 // A street often changes class or passes a short underpass between two
 // printed sections. Dropping that piece leaves a visible gap in an otherwise
 // continuous route. Keep short connectors whose both ends meet printed
@@ -236,7 +245,7 @@ export function modelInput(state, settings) {
   const areas=records=>filterMinDimension(clipBuildings(scaleRecords(records,scale),shape),MIN_PRINT_WIDTH_MM);
   let clippedFootprintIssues=0;
   const buildings=settings.buildings?clipBuildings(scaleRecords(state.osmData?.buildings?.filter(b=>!b.hide3d),scale,{width:scaled.wMm,height:scaled.hMm,contains:geometry.isInShape}),shape,()=>clippedFootprintIssues++):[];
-  const buildingLod=printableBuildings(buildings.map(b=>printableCourtyards(b,MIN_PRINT_WIDTH_MM)),scaled,scale,settings,detail);
+  const buildingLod=dropSmallBuildings(printableBuildings(buildings.map(b=>printableCourtyards(b,MIN_PRINT_WIDTH_MM)),scaled,scale,settings,detail),settings.dropBuildingArea);
   const roads=settings.roads?lines(state.osmData?.roadLines,'roads',settings.roadWidth):[];
   const water=settings.water?areas(state.osmData?.waterAreas):[];
   const flowLines=water.some(r=>r.waterProfile==='flowing')?(state.osmData?.waterLines??[])
@@ -263,7 +272,7 @@ function printedRoute(state,settings,scale){
 }
 export function modelInputKey(settings){
   return JSON.stringify([settings.width,settings.terrain,settings.buildings,settings.roads,
-    settings.water,settings.green,settings.rivers,settings.minBuildingArea,settings.roadWidth,settings.riverWidth,settings.route,settings.routeWidth]);
+    settings.water,settings.green,settings.rivers,settings.minBuildingArea,settings.dropBuildingArea,settings.roadWidth,settings.riverWidth,settings.route,settings.routeWidth]);
 }
 export function terrainReliefHeight(state,percent=100) {
   const metresPerMm=state.renderBbox?metresPerPrintMm(state.renderBbox,state.wMm):0;

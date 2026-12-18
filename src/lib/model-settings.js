@@ -35,14 +35,16 @@ export const MODEL_PRESETS = {
   city:{name:'City block',description:'A flat architectural base with buildings and street context.',terrain:false,buildings:true,roads:true,water:true,green:true,rivers:false},
   relief:{name:'Terrain study',description:'Terrain relief at Ultra quality.',terrain:true,buildings:false,roads:false,water:false,green:false,rivers:false,resolution:ULTRA_MESH_RESOLUTION}
 };
-export const defaultModel = () => ({...MODEL_PRESETS.landscape,...MODEL_SCALES,preset:'landscape',width:DEFAULT_PRINT_WIDTH,resolution:100,base:2,fallbackHeight:9,minBuildingArea:.16,format:'3mf'});
+export const defaultModel = () => ({...MODEL_PRESETS.landscape,...MODEL_SCALES,preset:'landscape',width:DEFAULT_PRINT_WIDTH,resolution:100,base:2,fallbackHeight:9,minBuildingArea:.16,dropBuildingArea:0,format:'3mf'});
 
+const OPTIONAL_DEFAULTS={heightVariation:100,dropBuildingArea:0};
 export function validateModelSettings(s) {
   if(s.resolution>240 && s.resolution!==ULTRA_MESH_RESOLUTION)throw new Error('Check mesh quality: select a listed mesh setting.');
   const layout=checkedLayout(s.layout);
   const scales=layerControls.map(([key,,min,max])=>[key,min,max]);
-  for(const [key,min,max] of [['width',50,layout.bed*layout.columns],['resolution',40,ULTRA_MESH_RESOLUTION],['base',1,10],['fallbackHeight',1,100],['minBuildingArea',0,20],...scales]) {
-    const value=key==='heightVariation' && s[key]===undefined?100:s[key];
+  for(const [key,min,max] of [['width',50,layout.bed*layout.columns],['resolution',40,ULTRA_MESH_RESOLUTION],['base',1,10],['fallbackHeight',1,100],['minBuildingArea',0,20],['dropBuildingArea',0,100],...scales]) {
+    // Settings saved before these options existed keep their old behaviour.
+    const value=s[key]===undefined&&key in OPTIONAL_DEFAULTS?OPTIONAL_DEFAULTS[key]:s[key];
     if(!Number.isFinite(value)||value<min||value>max) throw new Error(`Check ${key}: use a value between ${min} and ${max}.`);
   }
 }

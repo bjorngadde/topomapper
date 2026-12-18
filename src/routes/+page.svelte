@@ -746,6 +746,8 @@
             <label class="ui-label" for="model-fallbackHeight">Typical building height (metres)</label><input id="model-fallbackHeight" type="number" min="1" max="100" value="9" aria-describedby="estimated-height-help">
             <p id="estimated-height-help" class="control-help">Estimates use each footprint, building type and nearby mapped heights. Adjust their spread under Layer adjustments → Buildings.</p>
             <label class="ui-label" for="model-minBuildingArea">Minimum building footprint (mm²)</label><input id="model-minBuildingArea" type="number" min="0" max="20" step="0.01" value="0.16">
+            <label class="ui-label" for="model-dropBuildingArea">Remove buildings smaller than (mm², after grouping)</label><input id="model-dropBuildingArea" type="number" min="0" max="100" step="0.5" value="0" aria-describedby="drop-building-help">
+            <p id="drop-building-help" class="control-help">0 keeps everything. For example 4 removes anything under 2 × 2 mm on the print; landmarks stay.</p>
           </details>
           <div class="model-actions">
             <button id="updateModel" class="btn-secondary" data-tooltip="Refresh the interactive view with your current settings.">Update quick preview</button>

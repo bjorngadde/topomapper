@@ -14,7 +14,7 @@ export function initModelWorkflow(state,{runExportFlow,signal,onStatus=()=>{},on
   let settings=defaultModel(),model=null,job=null,preview=null,disposed=false,revision=0,previewTimer=null,previewRevision=-1,prepared=null;
   let quickReady;
   let buildingsAvailable=true,availableLayers=null;
-  const numeric=['width','resolution','base','fallbackHeight','minBuildingArea',...Object.keys(MODEL_SCALES)];
+  const numeric=['width','resolution','base','fallbackHeight','minBuildingArea','dropBuildingArea',...Object.keys(MODEL_SCALES)];
   const layers=Object.keys(MODEL_LAYERS);
   const layerSelect=$('model-adjustment-layer');
   const layerColor=$('model-layer-color');
@@ -243,6 +243,7 @@ export function initModelWorkflow(state,{runExportFlow,signal,onStatus=()=>{},on
         next.buildingStats?.joinedFootprints?`${next.buildingStats.joinedFootprints.toLocaleString()} small footprints joined a neighboring roof`:'',
         next.buildingStats?.coveredFootprints?`${next.buildingStats.coveredFootprints.toLocaleString()} small footprints already inside a modeled roof`:'',
         omitted?`${omitted.toLocaleString()} footprints too small to print or group at this size`:'',
+        next.buildingStats?.droppedSmall?`${next.buildingStats.droppedSmall.toLocaleString()} buildings below the removal size left out`:'',
         repaired?`${repaired.toLocaleString()} building footprint${repaired===1?' was':'s were'} repaired`:'',
         geometryNotice,
         next.landmarkFallbacks?`${next.landmarkFallbacks} landmark models used footprint geometry at this print size.`:'',
