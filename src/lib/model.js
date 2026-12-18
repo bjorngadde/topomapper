@@ -317,7 +317,7 @@ export const lakePieceGap=settings=>settings.water&&settings.lakePieces>0?LAKE_P
 export function separateLakePieces(engine,materials,levels,gap,keep,crossings=null){
   const water=materials.find(part=>part.layer==='water');
   if(!gap||!water||!(levels?.length>1))return [];
-  const lowest=Math.min(...levels.map(level=>level.z));
+  const lowest=levels.reduce((low,level)=>Math.min(low,level.z),Infinity);
   const pieces=[],columns=[];
   for(const {z,section} of levels){
     if(z<=lowest+1e-6)continue;

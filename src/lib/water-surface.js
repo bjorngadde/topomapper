@@ -151,7 +151,7 @@ function waterBodies(engine,input,geometry,scale,keep,joinM=0){
     }):[];
     const surfaces=[...bodies,...rivers].map(b=>b.surface).filter(Number.isFinite);
     if(surfaces.length){
-      const datum=Math.min(...surfaces),limit=datum+joinM;
+      const datum=surfaces.reduce((low,z)=>Math.min(low,z),Infinity),limit=datum+joinM;
       for(const body of bodies)if(body.surface<=limit)body.relative=datum-min;
       const joined=rivers.filter(river=>river.surface<=limit&&river.polygon.length);
       if(joined.length){

@@ -23,6 +23,13 @@ function getEngine(){
   enginePromise??=import('manifold-3d').then(({default:init})=>init({locateFile:()=>manifoldWasm})).then(engine=>{engine.setup();return engine;});
   return enginePromise;
 }
+// A stack overflow or a plain bug says nothing about where it happened.
+// The first distinct frames make a bug report actionable.
+function codeLocation(error){
+  if(!(error instanceof RangeError||error instanceof TypeError||error instanceof ReferenceError)||!error.stack)return '';
+  const frames=[...new Set(error.stack.split('\n').slice(1).map(line=>line.trim().replace(/^at /,'').replace(/\(?(?:https?|file|blob):[^)]*\/([^/)]+)\)?/,'$1').replace(/\?[^:)]*/,'')))].slice(0,5);
+  return frames.length?` · at ${frames.join(' ← ')}`:'';
+}
 self.onmessage=async({data:{type,payload}})=>{
   try {
     let result;
@@ -147,6 +154,7 @@ self.onmessage=async({data:{type,payload}})=>{
   } catch(error) {
     // WASM and library code can throw values without a message. An empty
     // error would otherwise reach the client as a successful empty result.
-    self.postMessage({error:error?.message||(error!=null&&String(error))||'The background task failed.'});
+    const message=error?.message||(error!=null&&String(error))||'The background task failed.';
+    self.postMessage({error:message+codeLocation(error)});
   }
 };
