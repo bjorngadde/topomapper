@@ -507,7 +507,7 @@ test('Lakes above the sea become loose inserts on their own plate, shrunk by the
   // The project keeps the map on plate 1 and the lake on plate 2.
   const zip=await JSZip.loadAsync(await (await create3mf(split.parts,split.credits)).arrayBuffer());
   const config3mf=await zip.file('Metadata/model_settings.config').async('string');
-  assert.match(config3mf,/plater_id" value="2"\/><metadata key="plater_name" value="Lake pieces"/);
+  assert.match(config3mf,/plater_id" value="2"\/><metadata key="plater_name" value="Loose pieces"/);
   assert.equal((config3mf.match(/<plate>/g)||[]).length,2);
 });
 
@@ -566,4 +566,29 @@ test('Join distance pulls a canal just above the lowest water onto its level; a 
   near(top(joined,'Water',64,50),low,.002);
   assert.equal(joined.parts.filter(p=>p.loose).length,1);
   assert.ok(top(joined,'Lake 1',85,65)>low+.5);
+});
+
+test('Park pieces get a flat underside, keep the terrain-shaped top and leave streets and buildings in the map',async()=>{
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,60,0,60],min:0,delta:60},
+    osmData:{greenAreas:[{polygons:[[boxRing(20,20,80,80)]]},{polygons:[[boxRing(85,85,88,88)]]}],
+      roadLines:[{points:[[50,0],[50,100]],widthMetres:30}],
+      buildings:[{id:'house',polygons:[[boxRing(30,30,36,36)]],height:{metres:12}}]}};
+  const config={...settings,water:false,buildings:true,green:true,roads:true,terrain:true,relief:300,roadWidth:200};
+  const plain=await buildModel(engine,area,config),split=await buildModel(engine,area,{...config,parkPieces:100});
+  const top=(result,name,x,y)=>hits(part(result,name),x,y).at(-1);
+  assert.equal(split.counts.parkPieces,2);
+  const west=split.parts.filter(p=>p.loose).map(p=>manifoldMesh(engine,p.mesh)).find(solid=>hits(solid,25,50).length);
+  assert.ok(west);
+  // Flat underside: both ends of the sloping park start at the same height.
+  const [lowA,topA]=hits(west,25,50),[lowB,topB]=hits(west,45,50);
+  near(lowA,lowB,.002);
+  near(topA,top(plain,'Green areas',25,50),.01);
+  near(topB,top(plain,'Green areas',45,50),.01);
+  near(top(split,'Terrain',45,50),lowA,.01);
+  // The building and the street stay in the map; the piece threads over the building.
+  near(top(split,'Buildings',33,33),top(plain,'Buildings',33,33),.01);
+  assert.deepEqual(hits(west,33,33),[]);
+  assert.ok(top(split,'Roads',50,50));
+  // A park under the size limit stays in the map.
+  assert.ok(top(split,'Green areas',86.5,86.5));
 });

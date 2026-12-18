@@ -111,7 +111,7 @@ export async function create3mf(parts, credits = '', options={}) {
     ...loose.map(index=>`<object id="${index+1}"><metadata key="name" value="${escapeXml(parts[index].name)}"/><metadata key="extruder" value="${colorIndexes[index]+1}"/>${partEntry(index)}</object>`)];
   const plates=[];
   if(fixed.length)plates.push(`<plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="Map"/>${instance(assembly,1)}</plate>`);
-  if(loose.length)plates.push(`<plate><metadata key="plater_id" value="${plates.length+1}"/><metadata key="plater_name" value="Lake pieces"/>${loose.map((index,i)=>instance(index+1,i+2)).join('')}</plate>`);
+  if(loose.length)plates.push(`<plate><metadata key="plater_id" value="${plates.length+1}"/><metadata key="plater_name" value="Loose pieces"/>${loose.map((index,i)=>instance(index+1,i+2)).join('')}</plate>`);
   addText('Metadata/model_settings.config', `<?xml version="1.0" encoding="UTF-8"?><config>${objects.join('')}${plates.join('')}</config>`);
   // The part assignments are slot numbers. Readers that load project
   // settings also need the matching spool palette to display those slots.

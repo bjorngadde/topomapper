@@ -12,7 +12,7 @@ export async function exportTiledModel(engine,model,format,layout,geometry,progr
   // Loose lake inserts are printed whole, even across a seam, on their own file.
   const loose=solids.filter(part=>part.loose),mapSolids=solids.filter(part=>!part.loose);
   const extras=async()=>loose.length
-    ?[{name:'Topomapper-lake-pieces.3mf',blob:await create3mf(loose.map(({solid,...part})=>({...part,mesh:printableMesh(solid,null)})),model.credits,{palette,bed:layout.bed})}]:[];
+    ?[{name:'Topomapper-loose-pieces.3mf',blob:await create3mf(loose.map(({solid,...part})=>({...part,mesh:printableMesh(solid,null)})),model.credits,{palette,bed:layout.bed})}]:[];
   return await tileArchive(model.width,model.height,layout,format,async tile=>{
     const south=model.height-tile.bottom;
     const parts=[];
