@@ -347,40 +347,65 @@ export function separateLakePieces(engine,materials,levels,gap,keep,crossings=nu
 
 // Parks as loose pieces: a flat-bottomed pocket in the map under each park,
 // filled by a piece whose top keeps the terrain shape. The flat underside
-// prints on the bed without supports. Streets and buildings stay in the map.
+// prints on the bed without supports. Buildings standing on a park travel with
+// its piece as a second part, for the buildings' own filament; streets,
+// landmarks and buildings only partly on the park stay in the map.
 export const parkPieceGap=settings=>settings.green&&settings.parkPieces>0?LAKE_PIECE_GAP_MM*settings.parkPieces/100:0;
-export function separateParkPieces(engine,materials,section,gap,keep,{keepOut=[],minFloor=-Infinity}={}){
+const ON_PARK_SHARE=.9;
+function signedArea(ring){let a=0;for(let i=0,j=ring.length-1;i<ring.length;j=i++)a+=(ring[j][0]+ring[i][0])*(ring[i][1]-ring[j][1]);return a/2;}
+export function separateParkPieces(engine,materials,section,gap,keep,{keepOut=[],buildingPlan=null,minFloor=-Infinity}={}){
+  const C=engine.CrossSection;
   const green=materials.find(part=>part.layer==='green'),ground=materials.find(part=>part.layer==='terrain');
+  const buildings=materials.find(part=>part.layer==='buildings');
   if(!gap||!green||!ground||!section||section.isEmpty())return [];
   const cut=keepOut.filter(Boolean);
-  const open=cut.length?keep(section.subtract(cut.length===1?cut[0]:keep(engine.CrossSection.union(cut)))):section;
+  const fixed=cut.length?(cut.length===1?cut[0]:keep(C.union(cut))):null;
+  const open=fixed?keep(section.subtract(fixed)):section;
+  const plan=buildingPlan&&buildings?(fixed?keep(buildingPlan.subtract(fixed)):buildingPlan):null;
+  const footprints=plan?plan.decompose().map(piece=>{keep(piece);return {piece,bounds:piece.bounds(),area:piece.area()};}):[];
+  const top=Math.max(green.solid.boundingBox().max[2],buildings?.solid.boundingBox().max[2]??-Infinity)+1;
   const pieces=[],columns=[];
   for(const outline of open.decompose()){
     keep(outline);
     const {min,max}=outline.bounds();
     if(Math.min(max[0]-min[0],max[1]-min[1])<MIN_LAKE_PIECE_MM)continue;
-    const top=green.solid.boundingBox().max[2]+1;
-    const probe=keep(keep(outline.extrude(top-minFloor+2)).translate([0,0,minFloor-1]));
+    let shape=outline;
+    const near=footprints.filter(({bounds:b})=>b.max[0]>min[0]&&b.min[0]<max[0]&&b.max[1]>min[1]&&b.min[1]<max[1]);
+    if(near.length){
+      // Holes in the park outline are where buildings and ponds sit.
+      const filled=keep(new C(outline.toPolygons().filter(ring=>signedArea(ring)>0),'Positive'));
+      const onPark=[],partly=[];
+      for(const footprint of near){
+        const inside=keep(footprint.piece.intersect(filled)).area();
+        if(inside>=footprint.area*ON_PARK_SHARE)onPark.push(footprint.piece);
+        else if(inside>0)partly.push(footprint.piece);
+      }
+      if(onPark.length)shape=keep(shape.add(onPark.length===1?onPark[0]:keep(C.union(onPark))));
+      if(partly.length)shape=keep(shape.subtract(partly.length===1?partly[0]:keep(C.union(partly))));
+    }
+    const probe=keep(keep(shape.extrude(top-minFloor+2)).translate([0,0,minFloor-1]));
     const skin=keep(green.solid.intersect(probe));
     if(skin.isEmpty())continue;
     // The pocket floor sits at the lowest underside of the park's colour layer.
     const floor=Math.max(minFloor,skin.boundingBox().min[2]);
-    const column=keep(keep(outline.extrude(top-floor)).translate([0,0,floor]));
-    const shrunk=keep(outline.offset(-gap,'Round'));
+    const column=keep(keep(shape.extrude(top-floor)).translate([0,0,floor]));
+    const shrunk=keep(shape.offset(-gap,'Round'));
     if(shrunk.isEmpty())continue;
     const inner=keep(keep(shrunk.extrude(top-floor)).translate([0,0,floor]));
     const solid=keep(keep(ground.solid.intersect(inner)).add(keep(green.solid.intersect(inner))));
     if(solid.isEmpty())continue;
-    pieces.push({layer:'park-piece',name:`Park ${pieces.length+1}`,color:green.color,loose:true,solid});
+    const name=`Park ${pieces.filter(piece=>piece.layer==='park-piece').length+1}`;
+    pieces.push({layer:'park-piece',name,group:name,color:green.color,loose:true,solid});
+    const houses=buildings?keep(buildings.solid.intersect(inner)):null;
+    if(houses&&!houses.isEmpty())pieces.push({layer:'park-buildings',name:`${name} buildings`,group:name,color:buildings.color,loose:true,solid:houses});
     columns.push(column);
   }
   if(!pieces.length)return [];
   const pocket=columns.length===1?columns[0]:keep(engine.Manifold.union(columns));
-  ground.solid=keep(ground.solid.subtract(pocket));
-  green.solid=keep(green.solid.subtract(pocket));
-  if(green.solid.isEmpty())materials.splice(materials.indexOf(green),1);
+  for(const part of [ground,green,buildings].filter(Boolean))part.solid=keep(part.solid.subtract(pocket));
+  for(const part of [green,buildings])if(part?.solid.isEmpty())materials.splice(materials.indexOf(part),1);
   materials.push(...pieces);
-  return pieces;
+  return pieces.filter(piece=>piece.layer==='park-piece');
 }
 
 export function surfaceRise(surface,state,settings){
@@ -728,7 +753,7 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     const lakePieces=separateLakePieces(engine,materials,profile.levels,lakePieceGap(settings),keep,crossings);
     counts.lakePieces=lakePieces.length;
     const parkPieces=separateParkPieces(engine,materials,sections.find(layer=>layer.key==='green')?.section,parkPieceGap(settings),keep,
-      {keepOut:[footprintPlan,crossings],minFloor:profile.bottomZ+1});
+      {keepOut:[crossings,landmarkBody?keep(landmarkBody.project()):null],buildingPlan:footprintPlan,minFloor:profile.bottomZ+1});
     counts.parkPieces=parkPieces.length;
     // Keep the native solids in print coordinates for plate cuts. Reopening a
     // rounded mesh can move shallow material boundaries on a large map.
@@ -744,7 +769,7 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     if(platesOnly)return printSolids();
     const onBed=solid=>profile.bottomZ?keep(solid.translate([0,0,-profile.bottomZ])):solid;
     const mesh=printableMesh(onBed(fused),s.hMm,colorMesh);
-    const parts=materials.map(({layer,name,color,solid,loose})=>({layer,name,color,...(loose?{loose}:{}),mesh:materials.length===1?mesh:printableMesh(onBed(solid),s.hMm)}));
+    const parts=materials.map(({layer,name,color,solid,loose,group})=>({layer,name,color,...(loose?{loose}:{}),...(group?{group}:{}),mesh:materials.length===1?mesh:printableMesh(onBed(solid),s.hMm)}));
     const precisionWarning=!!(mesh.precisionWarning||parts.some(part=>part.mesh.precisionWarning));
     const credits = [settings.terrain ? state.terrainData.source : 'Flat base'];
     if (overlays.length) {

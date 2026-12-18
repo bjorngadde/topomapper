@@ -585,10 +585,16 @@ test('Park pieces get a flat underside, keep the terrain-shaped top and leave st
   near(topA,top(plain,'Green areas',25,50),.01);
   near(topB,top(plain,'Green areas',45,50),.01);
   near(top(split,'Terrain',45,50),lowA,.01);
-  // The building and the street stay in the map; the piece threads over the building.
-  near(top(split,'Buildings',33,33),top(plain,'Buildings',33,33),.01);
-  assert.deepEqual(hits(west,33,33),[]);
+  // The building on the park rides along with its piece; the street stays in the map.
+  assert.deepEqual(hits(part(split,'Terrain'),33,33).filter(z=>z>lowA+.01),[]);
+  const houses=split.parts.filter(p=>p.layer==='park-buildings');
+  assert.equal(houses.length,1);
+  near(hits(manifoldMesh(engine,houses[0].mesh),33,33).at(-1),top(plain,'Buildings',33,33),.01);
+  near(hits(west,33,33).at(-1),hits(manifoldMesh(engine,houses[0].mesh),33,33)[0],.01);
   assert.ok(top(split,'Roads',50,50));
+  const zip=await JSZip.loadAsync(await (await create3mf(split.parts,split.credits)).arrayBuffer());
+  const config3mf=await zip.file('Metadata/model_settings.config').async('string');
+  assert.match(config3mf,/<object id="\d+"><metadata key="name" value="Park \d"\/><metadata key="extruder" value="\d"\/><part[^>]*><metadata key="name" value="Park \d"\/>[^]*?value="Park \d buildings"/);
   // A park under the size limit stays in the map.
   assert.ok(top(split,'Green areas',86.5,86.5));
 });

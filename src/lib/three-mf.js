@@ -76,10 +76,23 @@ export async function create3mf(parts, credits = '', options={}) {
   }
   const fixed=parts.map((part,index)=>part.loose?-1:index).filter(index=>index>=0);
   const loose=parts.map((part,index)=>part.loose?index:-1).filter(index=>index>=0);
+  // Loose parts sharing a group, such as a park and the buildings on it, stay
+  // one object with a part per filament.
+  const groupMap=new Map();
+  for(const index of loose){
+    const key=parts[index].group??`#${index}`;
+    if(!groupMap.has(key))groupMap.set(key,[]);
+    groupMap.get(key).push(index);
+  }
+  let nextId=firstColorId+palette.length;
+  const groups=[...groupMap.values()].map(members=>{
+    const box=members.map(i=>bounds[i]).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.min(a[2],b[2]),Math.max(a[3],b[3]),Math.max(a[4],b[4]),Math.max(a[5],b[5])]);
+    return {members,box,id:members.length===1?members[0]+1:nextId++,name:parts[members[0]].group??parts[members[0]].name};
+  });
   if(fixed.length&&![minX,maxX,minY,maxY].every(Number.isFinite))throw new Error('The printable map has no valid footprint.');
   // A slicer's skirt can extend past the part even when the mesh itself fits.
   // Place the complete assembly once so shared inlays retain their alignment.
-  const looseSide=loose.reduce((max,i)=>Math.max(max,bounds[i][3]-bounds[i][0],bounds[i][4]-bounds[i][1]),0)+16;
+  const looseSide=groups.reduce((max,{box})=>Math.max(max,box[3]-box[0],box[4]-box[1]),0)+16;
   const side=options.bed??Math.max(MAX_PRINT_MM,Math.ceil(fixed.length?Math.max(maxX-minX,maxY-minY)+16:0),Math.ceil(looseSide));
   const placeX=(side-maxX-minX)/2,placeY=(side-maxY-minY)/2;
   const components=fixed.map(index=>`<component objectid="${index+1}"/>`).join('');
@@ -87,16 +100,18 @@ export async function create3mf(parts, credits = '', options={}) {
   // with a fifth of the plate width between them.
   const plateOffset=fixed.length?side*1.2:0,gapMm=4,placements=[];
   let cursorX=gapMm,cursorY=gapMm,rowHeight=0;
-  for(const index of [...loose].sort((a,b)=>(bounds[b][4]-bounds[b][1])-(bounds[a][4]-bounds[a][1]))){
-    const [x0,y0,z0,x1,y1]=bounds[index],width=x1-x0,depth=y1-y0;
+  for(const group of [...groups].sort((a,b)=>(b.box[4]-b.box[1])-(a.box[4]-a.box[1]))){
+    const [x0,y0,z0,x1,y1]=group.box,width=x1-x0,depth=y1-y0;
     if(cursorX+width>side-gapMm&&cursorX>gapMm){cursorX=gapMm;cursorY+=rowHeight+gapMm;rowHeight=0;}
-    placements.push([index,plateOffset+cursorX-x0,cursorY-y0,-z0]);
+    placements.push([group.id,plateOffset+cursorX-x0,cursorY-y0,-z0]);
     cursorX+=width+gapMm;rowHeight=Math.max(rowHeight,depth);
   }
   const items=[
     ...(fixed.length?[`<item objectid="${assembly}" transform="1 0 0 0 1 0 0 0 1 ${placeX} ${placeY} 0"/>`]:[]),
-    ...placements.map(([index,x,y,z])=>`<item objectid="${index+1}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} ${z}"/>`)];
-  writeModel(`${fixed.length?`<object id="${assembly}" name="Topomapper" type="model"><components>${components}</components></object>`:''}</resources>
+    ...placements.map(([id,x,y,z])=>`<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} ${z}"/>`)];
+  const groupObjects=groups.filter(group=>group.members.length>1).map(({id,name,members})=>
+    `<object id="${id}" name="${escapeXml(name)}" type="model"><components>${members.map(i=>`<component objectid="${i+1}"/>`).join('')}</components></object>`).join('');
+  writeModel(`${fixed.length?`<object id="${assembly}" name="Topomapper" type="model"><components>${components}</components></object>`:''}${groupObjects}</resources>
 <build>${items.join('')}</build></model>`,true);
   const addText=(name,text)=>{
     const file=new ZipPassThrough(name);
@@ -108,10 +123,10 @@ export async function create3mf(parts, credits = '', options={}) {
   const instance=(id,identify)=>`<model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="${identify}"/></model_instance>`;
   const objects=[
     ...(fixed.length?[`<object id="${assembly}"><metadata key="name" value="Topomapper"/>${fixed.map(partEntry).join('')}</object>`]:[]),
-    ...loose.map(index=>`<object id="${index+1}"><metadata key="name" value="${escapeXml(parts[index].name)}"/><metadata key="extruder" value="${colorIndexes[index]+1}"/>${partEntry(index)}</object>`)];
+    ...groups.map(({id,name,members})=>`<object id="${id}"><metadata key="name" value="${escapeXml(name)}"/><metadata key="extruder" value="${colorIndexes[members[0]]+1}"/>${members.map(partEntry).join('')}</object>`)];
   const plates=[];
   if(fixed.length)plates.push(`<plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="Map"/>${instance(assembly,1)}</plate>`);
-  if(loose.length)plates.push(`<plate><metadata key="plater_id" value="${plates.length+1}"/><metadata key="plater_name" value="Loose pieces"/>${loose.map((index,i)=>instance(index+1,i+2)).join('')}</plate>`);
+  if(loose.length)plates.push(`<plate><metadata key="plater_id" value="${plates.length+1}"/><metadata key="plater_name" value="Loose pieces"/>${groups.map(({id},i)=>instance(id,i+2)).join('')}</plate>`);
   addText('Metadata/model_settings.config', `<?xml version="1.0" encoding="UTF-8"?><config>${objects.join('')}${plates.join('')}</config>`);
   // The part assignments are slot numbers. Readers that load project
   // settings also need the matching spool palette to display those slots.
