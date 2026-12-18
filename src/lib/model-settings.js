@@ -7,7 +7,7 @@ export const MODEL_LAYERS = {
   terrain:{label:'Terrain relief',color:'#D4D6C8',help:'100% preserves the terrain’s real proportions.',controls:[['relief','Vertical scale',10,500]]},
   buildings:{label:'Buildings',color:'#DDA95E',help:'Height scales all buildings. On regional maps, where real heights would be thinner than a printed layer, low buildings are raised so a typical house is about 1.2 mm tall. Taller buildings are raised progressively less and never above their compressed height, so towers stay in proportion. Estimated height variation affects buildings with missing heights. At 0% they share a typical height.',controls:[['buildingHeight','Height',10,1000],['heightVariation','Estimated height variation',0,100]]},
   roads:{label:'Streets',color:'#536C68',help:'Widths follow the map scale and road class. Printed lines are at least 0.4 mm wide. Streets below 0.1 mm at the selected scale are omitted. On wide maps, local streets must reach 0.4 mm.',controls:[['roadWidth','Width',10,300],['roadHeight','Raise above terrain',10,300]]},
-  water:{label:'Water areas',color:'#6A9EA9',help:'Wide rivers follow the terrain. Each lake uses its mapped or estimated shoreline level. Seas and oceans use mean sea level.',controls:[]},
+  water:{label:'Water areas',color:'#6A9EA9',help:'Wide rivers follow the terrain. Each lake uses its mapped or estimated shoreline level. Seas and oceans use mean sea level. Land step lifts all terrain above the lowest water level (100% = 0.5 mm) so one filament change at that height separates water from land; it needs terrain relief.',controls:[['landStep','Land step above water',0,300]]},
   green:{label:'Green areas',color:'#91AA85',help:'Changes the surface height of parks and other green areas.',controls:[['greenHeight','Raise above terrain',10,300]]},
   rivers:{label:'Rivers',color:'#6A9EA9',help:'Widths follow the map scale, with a 0.4 mm minimum for printed lines. Rivers below 0.1 mm at the selected scale and covered culverts are omitted.',controls:[['riverWidth','Width',10,300],['riverHeight','Raise above terrain',10,300]]},
   route:{label:'Route',color:'#D9480F',help:'Your GPX, KML or GeoJSON route as a raised line above streets and water. At 100% the line is 1.2 mm wide.',controls:[['routeWidth','Width',35,400],['routeHeight','Raise above terrain',10,300]]}
@@ -26,7 +26,8 @@ export function filamentSlots(parts){
   return slots;
 }
 const layerControls=Object.values(MODEL_LAYERS).flatMap(layer=>layer.controls);
-export const MODEL_SCALES=Object.fromEntries(layerControls.map(([key])=>[key,100]));
+// The land step is opt-in: it changes the shoreline profile of every map.
+export const MODEL_SCALES={...Object.fromEntries(layerControls.map(([key])=>[key,100])),landStep:0};
 
 export const MODEL_PRESETS = {
   overview:{name:'City overview',description:'Whole-city relief with larger buildings. Draft mesh; streets off for faster modeling.',terrain:true,buildings:true,roads:false,water:true,green:false,rivers:false,resolution:40,minBuildingArea:.16},

@@ -450,3 +450,17 @@ test('Material ownership survives relief sliders, missing layers and the 3MF rou
     }finally{for(const solid of parts.values())solid.delete();}
   }
 });
+
+test('Land step lifts low-lying land above the sea so one filament change separates them',async()=>{
+  // A polder: all land lies 6-10 m below the mapped sea level next to it.
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,4,0,4],min:-10,delta:4},osmData:{waterAreas:[rect(0,0,30,100,0)]}};
+  const config={...settings,base:2,terrain:true,relief:500};
+  const plain=await buildModel(engine,area,config),stepped=await buildModel(engine,area,{...config,landStep:100});
+  const seaTop=solid=>hits(solid,15,50).at(-1);
+  const landTops=solid=>[36,50,70,95].map(x=>hits(solid,x,50).at(-1));
+  const sea=part(stepped,'Water'),land=part(stepped,'Terrain'),plainSea=part(plain,'Water'),plainLand=part(plain,'Terrain');
+  try{
+    assert.ok(Math.min(...landTops(plainLand))<seaTop(plainSea),'without the step the polder lies below the sea surface');
+    for(const top of landTops(land))assert.ok(top>=seaTop(sea)+.5-1e-3,`land ${top} should sit 0.5 mm above sea ${seaTop(sea)}`);
+  }finally{sea.delete();land.delete();plainSea.delete();plainLand.delete();}
+});

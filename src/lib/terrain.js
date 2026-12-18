@@ -15,6 +15,27 @@ export function validateBounds({sw, ne}) {
   }
 }
 export const decodeTerrarium = (r,g,b) => r * 256 + g + b / 256 - 32768;
+// Tile sets mix sources, and single damaged or surface-model pixels (masts,
+// chimneys, tree tops) show up as needles and pyramids once a close frame is
+// exaggerated. A 5×5 median ignores clusters up to 3×3 samples; the threshold
+// grows with sample spacing so real summits on coarse mountain grids survive.
+export function sampleSpacing({sw,ne},rows,cols){
+  const metresPerWorld=40075017*Math.cos((sw.lat+ne.lat)*Math.PI/360);
+  return Math.max((ne.lng-sw.lng)/360*metresPerWorld/Math.max(1,cols-1),(latitudeY(sw.lat)-latitudeY(ne.lat))*metresPerWorld/Math.max(1,rows-1));
+}
+export function despikeHeights(h,rows,cols,spacing=0,{minMetres=25,spacingFactor=2,radius=2}={}){
+  const limit=Math.max(minMetres,spacingFactor*spacing),src=Float32Array.from(h),win=[];
+  let removed=0;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    win.length=0;
+    for(let dr=-radius;dr<=radius;dr++){const rr=r+dr;if(rr<0||rr>=rows)continue;
+      for(let dc=-radius;dc<=radius;dc++){const cc=c+dc;if(cc>=0&&cc<cols)win.push(src[rr*cols+cc]);}}
+    win.sort((a,b)=>a-b);
+    const median=win[win.length>>1],i=r*cols+c;
+    if(Math.abs(src[i]-median)>limit){h[i]=median;removed++;}
+  }
+  return removed;
+}
 export function normalizeTerrain(heights, rows, cols, source) {
   if(heights.length !== rows * cols) {
     throw new Error('The elevation service returned incomplete or invalid terrain.');
@@ -193,7 +214,8 @@ export async function loadTiles(bounds, {rows=160, cols=160, fetchTile, progress
     const ix=Math.floor(x),iy=Math.floor(y),tx=x-ix,ty=y-iy;
     heights[r*cols+c]=(sample(ix,iy)*(1-tx)+sample(ix+1,iy)*tx)*(1-ty)+(sample(ix,iy+1)*(1-tx)+sample(ix+1,iy+1)*tx)*ty;
   }
-  const terrain=normalizeTerrain(heights,rows,cols,`${source} · ${cols} × ${rows} samples`);
+  const removed=despikeHeights(heights,rows,cols,sampleSpacing(bounds,rows,cols));
+  const terrain=normalizeTerrain(heights,rows,cols,`${source} · ${cols} × ${rows} samples${removed?` · ${removed} spikes removed`:''}`);
   checkTerrainJumps(terrain,bounds);
   for(const {key,bytes} of cacheCandidates)void cacheBytes(key,bytes);
   return terrain;

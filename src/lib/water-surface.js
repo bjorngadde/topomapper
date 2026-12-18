@@ -208,6 +208,16 @@ function gradeFoundations(grid,{rows,cols,stepX,stepY},foundations,state,geometr
   }
 }
 
+// Single-extruder colour swaps: if every land sample stays a step above the
+// lowest water level, one filament change at that height separates sea from
+// land. Water columns later replace the lifted samples inside each body.
+export const LAND_STEP_MM=.5;
+export const landStepMm=settings=>settings.water?LAND_STEP_MM*(settings.landStep??0)/100:0;
+export function liftLand(grid,floor){
+  if(!Number.isFinite(floor))return;
+  for(let i=0;i<grid.length;i++)if(grid[i]<floor)grid[i]=floor;
+}
+
 // Replace complete vertical columns so high DEM samples cannot break through
 // the water, and low DEM samples receive ground beneath the thin colored skin.
 export function modelTerrain(engine,input,settings,options,keep){
@@ -229,6 +239,14 @@ export function modelTerrain(engine,input,settings,options,keep){
     }
     if(foundations.length)gradeFoundations(grid,spacing,foundations,s,geometry);
     if(bodies.length&&options.targetHeight>.2)gradeShoreline(grid,spacing,bodies,geometry.getClipPolygon(),bankWidth,scale);
+    // Measure the step from the lowest water surface, which can sit above
+    // the lowest DEM sample (polders, sea walls). The mesh converts with its
+    // own relief scale, which can differ slightly after rounding.
+    const meshScale=s.terrainData.delta>0?options.targetHeight/s.terrainData.delta:0;
+    if(bodies.length&&scale&&meshScale&&landStepMm(settings)){
+      const lowestWater=bodies.reduce((lo,b)=>Math.min(lo,b.relative),Infinity);
+      liftLand(grid,(lowestWater*scale+landStepMm(settings))/meshScale);
+    }
   };
   const mesh=buildTerrainMesh(s,{...options,base,conditionGrid});
   const groups=new Map();
