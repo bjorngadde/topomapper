@@ -13,6 +13,7 @@ import {waterElevation} from '../src/lib/water-elevation.js';
 import {read3mfMeshes,readPartMeshes,readParts} from './read-3mf-parts.js';
 import {exportTiledModel} from '../src/lib/tiled-model.js';
 import JSZip from 'jszip';
+import {create3mf} from '../src/lib/three-mf.js';
 import {waterDrawingOutlines} from '../src/lib/water-outlines.js';
 
 const engine=await init();engine.setup();
@@ -482,4 +483,30 @@ test('Grooved streets sit below the terrain with stepped walls and keep the mode
   const fused=grooved.parts.length?grooved:null;
   assert.ok(fused);
   for(const p of grooved.parts){const m=manifoldMesh(engine,p.mesh);try{assert.equal(m.status(),'NoError');}finally{m.delete();}}
+});
+
+test('Lakes above the sea become loose inserts on their own plate, shrunk by the fit gap',async()=>{
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,40,0,40],min:0,delta:40},
+    osmData:{waterAreas:[rect(0,0,20,100,0),rect(55,30,85,60,25)]}};
+  const config={...settings,base:2,terrain:true};
+  const plain=await buildModel(engine,area,config),split=await buildModel(engine,area,{...config,lakePieces:100});
+  assert.ok(!plain.parts.some(p=>p.loose));
+  const pieces=split.parts.filter(p=>p.loose);
+  assert.equal(pieces.length,1);
+  assert.equal(split.counts.lakePieces,1);
+  const piece=manifoldMesh(engine,pieces[0].mesh),water=part(split,'Water'),land=part(split,'Terrain');
+  try{
+    const {min,max}=piece.boundingBox();
+    near(max[0]-min[0],30-.3,.02);near(max[1]-min[1],30-.3,.02);
+    // The sea stays in place; the lake socket is empty in the map parts.
+    assert.ok(hits(water,10,50).length);
+    assert.deepEqual(hits(water,70,45),[]);
+    const socketFloor=hits(land,70,45).at(-1),lakeTop=hits(part(plain,'Water'),70,45).at(-1);
+    near(max[2]-min[2],lakeTop-socketFloor,.01);
+  }finally{piece.delete();water.delete();land.delete();}
+  // The project keeps the map on plate 1 and the lake on plate 2.
+  const zip=await JSZip.loadAsync(await (await create3mf(split.parts,split.credits)).arrayBuffer());
+  const config3mf=await zip.file('Metadata/model_settings.config').async('string');
+  assert.match(config3mf,/plater_id" value="2"\/><metadata key="plater_name" value="Lake pieces"/);
+  assert.equal((config3mf.match(/<plate>/g)||[]).length,2);
 });

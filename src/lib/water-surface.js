@@ -344,6 +344,6 @@ export function modelTerrain(engine,input,settings,options,keep){
   const above=(solid,z)=>bottomZ && solid.boundingBox().min[2]<z
     ?keep(solid.trimByPlane([0,0,1],z)):solid;
   let backing;
-  return {mesh,surface,mask,top,flat,band,surfaceSkin,bottomZ,reliefHeight:Math.max(0,high-low),above,
+  return {mesh,surface,mask,top,flat,band,surfaceSkin,bottomZ,levels,reliefHeight:Math.max(0,high-low),above,
     get ground(){return backing??=above(ground??fromMesh(mesh),bottomZ);}};
 }

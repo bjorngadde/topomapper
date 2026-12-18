@@ -9,10 +9,14 @@ export async function exportTiledModel(engine,model,format,layout,geometry,progr
     ?geometry.parts.map(part=>({...part,color:model.parts.find(material=>material.layer===part.layer)?.color??part.color}))
     :[{name:'Map',solid:geometry.fused}];
   const palette=format==='3mf'?[...filamentSlots(solids).keys()]:null;
+  // Loose lake inserts are printed whole, even across a seam, on their own file.
+  const loose=solids.filter(part=>part.loose),mapSolids=solids.filter(part=>!part.loose);
+  const extras=async()=>loose.length
+    ?[{name:'Topomapper-lake-pieces.3mf',blob:await create3mf(loose.map(({solid,...part})=>({...part,mesh:printableMesh(solid,null)})),model.credits,{palette,bed:layout.bed})}]:[];
   return await tileArchive(model.width,model.height,layout,format,async tile=>{
     const south=model.height-tile.bottom;
     const parts=[];
-    for(const {solid,...part} of solids){
+    for(const {solid,...part} of mapSolids){
       const {min,max}=solid.boundingBox();
       if(max[0]<=tile.x||min[0]>=tile.right||max[1]<=south||min[1]>=model.height-tile.y)continue;
       // Intersect in project coordinates. Both neighbors share the same plane
@@ -33,5 +37,5 @@ export async function exportTiledModel(engine,model,format,layout,geometry,progr
     if(!parts.length)return null;
     if(format==='3mf')return create3mf(parts,model.credits,{palette,bed:layout.bed});
     return (await exportModel({...model,mesh:parts[0].mesh},format)).blob;
-  },progress);
+  },progress,extras);
 }

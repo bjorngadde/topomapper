@@ -301,6 +301,39 @@ export function grooveCutter(engine,profile,sections,keep,{waterMask,keepOut=[]}
   return cutter.isEmpty()?null:cutter;
 }
 
+// Lakes above the lowest water level as loose, flat inserts. The socket keeps
+// the exact outline; the insert shrinks by the fit gap on every side.
+export const LAKE_PIECE_GAP_MM=.15,MIN_LAKE_PIECE_MM=4;
+export const lakePieceGap=settings=>settings.water&&settings.lakePieces>0?LAKE_PIECE_GAP_MM*settings.lakePieces/100:0;
+export function separateLakePieces(engine,materials,levels,gap,keep){
+  const water=materials.find(part=>part.layer==='water');
+  if(!gap||!water||!(levels?.length>1))return [];
+  const lowest=Math.min(...levels.map(level=>level.z));
+  const pieces=[],columns=[];
+  for(const {z,section} of levels){
+    if(z<=lowest+1e-6)continue;
+    for(const outline of section.decompose()){
+      keep(outline);
+      const {min,max}=outline.bounds();
+      if(Math.min(max[0]-min[0],max[1]-min[1])<MIN_LAKE_PIECE_MM)continue;
+      const column=keep(keep(outline.extrude(z+4)).translate([0,0,-2]));
+      const fill=keep(water.solid.intersect(column));
+      if(fill.isEmpty())continue;
+      const shrunk=keep(outline.offset(-gap,'Round'));
+      if(shrunk.isEmpty())continue;
+      const {min:low,max:high}=fill.boundingBox();
+      pieces.push({layer:'lake-piece',name:`Lake ${pieces.length+1}`,color:water.color,loose:true,
+        solid:keep(keep(shrunk.extrude(high[2]-low[2])).translate([0,0,low[2]]))});
+      columns.push(column);
+    }
+  }
+  if(!pieces.length)return [];
+  water.solid=keep(water.solid.subtract(columns.length===1?columns[0]:keep(engine.Manifold.union(columns))));
+  if(water.solid.isEmpty())materials.splice(materials.indexOf(water),1);
+  materials.push(...pieces);
+  return pieces;
+}
+
 export function surfaceRise(surface,state,settings){
   const groove=grooveDepth(surface.key,settings);
   if(groove)return -groove;
@@ -628,6 +661,9 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     if (!validFusion()) throw new Error('Solid fusion failed. Reduce model detail or disable a layer.');
     const volume=fused.volume();
     if (!volumesMatch()) throw new Error('Layer volumes differ from the fused model. Reduce mesh detail and retry.');
+    // After the volume check: the loose inserts are smaller than their sockets.
+    const lakePieces=separateLakePieces(engine,materials,profile.levels,lakePieceGap(settings),keep);
+    counts.lakePieces=lakePieces.length;
     // Keep the native solids in print coordinates for plate cuts. Reopening a
     // rounded mesh can move shallow material boundaries on a large map.
     function printSolids(){
@@ -642,7 +678,7 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     if(platesOnly)return printSolids();
     const onBed=solid=>profile.bottomZ?keep(solid.translate([0,0,-profile.bottomZ])):solid;
     const mesh=printableMesh(onBed(fused),s.hMm,colorMesh);
-    const parts=materials.map(({layer,name,color,solid})=>({layer,name,color,mesh:materials.length===1?mesh:printableMesh(onBed(solid),s.hMm)}));
+    const parts=materials.map(({layer,name,color,solid,loose})=>({layer,name,color,...(loose?{loose}:{}),mesh:materials.length===1?mesh:printableMesh(onBed(solid),s.hMm)}));
     const precisionWarning=!!(mesh.precisionWarning||parts.some(part=>part.mesh.precisionWarning));
     const credits = [settings.terrain ? state.terrainData.source : 'Flat base'];
     if (overlays.length) {
