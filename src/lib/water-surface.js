@@ -1,4 +1,4 @@
-import {gradeRiverGrid} from './river-surface.js';
+import {footprintCells,gradeRiverGrid} from './river-surface.js';
 import {createGeometry,ringBounds} from './geometry.js';
 import {footprintIndex} from './footprint-index.js';
 import {onMappedFootprint} from './footprint-mask.js';
@@ -213,9 +213,9 @@ function gradeFoundations(grid,{rows,cols,stepX,stepY},foundations,state,geometr
 // land. Water columns later replace the lifted samples inside each body.
 export const LAND_STEP_MM=.5;
 export const landStepMm=settings=>settings.water?LAND_STEP_MM*(settings.landStep??0)/100:0;
-export function liftLand(grid,floor){
+export function liftLand(grid,floor,skip){
   if(!Number.isFinite(floor))return;
-  for(let i=0;i<grid.length;i++)if(grid[i]<floor)grid[i]=floor;
+  for(let i=0;i<grid.length;i++)if(grid[i]<floor&&!skip?.[i])grid[i]=floor;
 }
 
 // Replace complete vertical columns so high DEM samples cannot break through
@@ -233,8 +233,8 @@ export function modelTerrain(engine,input,settings,options,keep){
   const foundations=[];
   for(const building of input.buildings)if(building.landmarkModel?.foundation)foundations.push(building.landmarkModel.foundation);
   const conditionGrid=(grid,spacing)=>{
-    if(flowMask && scale){
-      const polygons=flowMask.decompose().map(piece=>keep(piece).toPolygons());
+    const polygons=flowMask&&scale?flowMask.decompose().map(piece=>keep(piece).toPolygons()):null;
+    if(polygons){
       gradeRiverGrid(grid,spacing,polygons,input.flowLines??[],(x,y)=>geometry.getZInterpolated(x/s.wMm,y/s.hMm),scale);
     }
     if(foundations.length)gradeFoundations(grid,spacing,foundations,s,geometry);
@@ -243,9 +243,14 @@ export function modelTerrain(engine,input,settings,options,keep){
     // the lowest DEM sample (polders, sea walls). The mesh converts with its
     // own relief scale, which can differ slightly after rounding.
     const meshScale=s.terrainData.delta>0?options.targetHeight/s.terrainData.delta:0;
-    if(bodies.length&&scale&&meshScale&&landStepMm(settings)){
-      const lowestWater=bodies.reduce((lo,b)=>Math.min(lo,b.relative),Infinity);
-      liftLand(grid,(lowestWater*scale+landStepMm(settings))/meshScale);
+    // A river near the sea, such as a tidal estuary, is often the lowest
+    // water in the frame even though it follows the terrain.
+    const step=landStepMm(settings);
+    if((bodies.length||polygons)&&scale&&meshScale&&step){
+      const river=polygons?footprintCells(polygons,spacing):null;
+      let low=bodies.reduce((lo,b)=>Math.min(lo,b.relative*scale/meshScale),Infinity);
+      if(river)for(let i=0;i<grid.length;i++)if(river[i]&&grid[i]<low)low=grid[i];
+      liftLand(grid,low+step/meshScale,river);
     }
   };
   const mesh=buildTerrainMesh(s,{...options,base,conditionGrid});

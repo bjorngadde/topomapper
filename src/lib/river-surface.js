@@ -66,6 +66,18 @@ function stationHeight(root,x,y,limit){
   visit(root);return z;
 }
 
+// Grid samples inside flowing water. Their surface is the terrain itself, so
+// lifting land must leave them where they are.
+export function footprintCells(polygons,{rows,cols,stepX,stepY}){
+  const cells=new Uint8Array(rows*cols);
+  for(const polygon of polygons){
+    const box=ringBounds(polygon[0]);
+    const c0=Math.max(0,Math.ceil(box.minX/stepX)),c1=Math.min(cols-1,Math.floor(box.maxX/stepX));
+    const r0=Math.max(0,Math.ceil(box.minY/stepY)),r1=Math.min(rows-1,Math.floor(box.maxY/stepY));
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)if(onMappedFootprint([polygon],c*stepX,r*stepY))cells[r*cols+c]=1;
+  }
+  return cells;
+}
 export function gradeRiverGrid(grid,{rows,cols,stepX,stepY},polygons,lines,sample,scale){
   if(!polygons.length||!scale)return;
   const step=Math.max(stepX,stepY);

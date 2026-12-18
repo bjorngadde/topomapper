@@ -526,3 +526,14 @@ test('A grooved street crosses a lake as a raised deck and splits the lake inser
   assert.deepEqual(hits(part(grooved,'Lake 1'),60,50),[]);
   assert.deepEqual(hits(part(grooved,'Lake 2'),60,50),[]);
 });
+
+test('Land step also lifts land above a flowing river when no level water is in the frame',async()=>{
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,4,0,4],min:0,delta:4},
+    osmData:{waterAreas:[{polygons:[[boxRing(0,0,30,100)]],waterProfile:'flowing'}],waterLines:[{points:[[15,0],[15,100]],waterway:'river'}]}};
+  const config={...settings,terrain:true};
+  const plain=await buildModel(engine,area,config),stepped=await buildModel(engine,area,{...config,landStep:100});
+  const top=(result,name,x)=>hits(part(result,name),x,50).at(-1);
+  const river=top(stepped,'Water',15);
+  assert.ok(top(plain,'Terrain',60)-top(plain,'Water',15)<.5,'the fixture starts with low banks');
+  for(const x of [35,60,95])assert.ok(top(stepped,'Terrain',x)>=river+.5-1e-3,`land at ${x} should sit 0.5 mm above the river`);
+});
