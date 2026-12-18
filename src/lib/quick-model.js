@@ -1,4 +1,4 @@
-import {modelInput,validateModelSettings,terrainReliefHeight,surfaceSections,layerBuilder,drapeSection,buildingMeshOptions,modelColor,MODEL_LAYERS,MATERIAL_INLAY_MM,BOTTOM_SKIN_MM,grooveCutter} from './model.js';
+import {modelInput,validateModelSettings,terrainReliefHeight,surfaceSections,layerBuilder,drapeSection,drapeLayer,buildingMeshOptions,modelColor,MODEL_LAYERS,MATERIAL_INLAY_MM,BOTTOM_SKIN_MM,grooveCutter} from './model.js';
 import {modelTerrain} from './water-surface.js';
 import {tryManifoldMesh} from './mesh.js';
 import {buildingMeshes,hillsideRoofs,MIN_ROOF_RISE_MM} from './building-mesh.js';
@@ -149,10 +149,11 @@ export function buildQuickModel(engine,state,settings,input,{displayOnly=false}=
     const drape=layerBuilder(terrain,settings,keep,grooved?z=>z-MATERIAL_INLAY_MM:z=>z);
     const groove=grooved?grooveCutter(engine,terrain,sections,keep,{waterMask:terrain.mask}):null;
     const ground=groove?keep(terrain.ground.subtract(groove)):null;
-    for(const {section,riseMm,key} of sections){
+    for(const layer of sections){
+      const {key}=layer;
       // Draw the flush water together with the terrain below.
       if(key==='water')continue;
-      const solid=drapeSection(drape,section,riseMm,key,keep)?.solid;
+      const solid=drapeLayer(drape,layer,input.state,settings,terrain.mask,keep)?.solid;
       if(!solid)throw new Error('A map layer could not follow the terrain. Try a smaller area or turn the layer off.');
       add(solidMesh(keep(solid.simplify(.005)),'exposed'),key);
     }

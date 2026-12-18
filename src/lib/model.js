@@ -305,14 +305,16 @@ export function grooveCutter(engine,profile,sections,keep,{waterMask,keepOut=[]}
 // the exact outline; the insert shrinks by the fit gap on every side.
 export const LAKE_PIECE_GAP_MM=.15,MIN_LAKE_PIECE_MM=4;
 export const lakePieceGap=settings=>settings.water&&settings.lakePieces>0?LAKE_PIECE_GAP_MM*settings.lakePieces/100:0;
-export function separateLakePieces(engine,materials,levels,gap,keep){
+export function separateLakePieces(engine,materials,levels,gap,keep,crossings=null){
   const water=materials.find(part=>part.layer==='water');
   if(!gap||!water||!(levels?.length>1))return [];
   const lowest=Math.min(...levels.map(level=>level.z));
   const pieces=[],columns=[];
   for(const {z,section} of levels){
     if(z<=lowest+1e-6)continue;
-    for(const outline of section.decompose()){
+    // A bridge deck stays in the map and splits the lake into separate pieces.
+    const open=crossings?keep(section.subtract(crossings)):section;
+    for(const outline of open.decompose()){
       keep(outline);
       const {min,max}=outline.bounds();
       if(Math.min(max[0]-min[0],max[1]-min[1])<MIN_LAKE_PIECE_MM)continue;
@@ -445,6 +447,18 @@ function packSolid(solid,heightMm,withColors) {
 // Simplification can cut across a concave corner owned by another material.
 // Keep a repaired insert inside its assigned footprint. Returns null when the
 // section cannot follow the terrain.
+// A grooved line has nothing to sink into over water. Streets cross lakes and
+// rivers as a deck at their normal raised height, which is what a bridge is.
+export function drapeLayer(drape,layer,state,settings,mask,keep){
+  const {section,riseMm,key}=layer;
+  const wet=riseMm<0&&mask&&!mask.isEmpty()?keep(section.intersect(mask)):null;
+  if(!wet||wet.isEmpty())return drapeSection(drape,section,riseMm,key,keep);
+  const deck=drapeSection(drape,wet,surfaceRise(layer,state,{...settings,[GROOVE_SETTINGS[key]]:0}),key,keep);
+  const dry=keep(section.subtract(mask));
+  if(dry.isEmpty()||!deck)return deck;
+  const sunk=drapeSection(drape,dry,riseMm,key,keep);
+  return sunk?{solid:keep(deck.solid.add(sunk.solid)),section:keep(deck.section.add(sunk.section))}:null;
+}
 export function drapeSection(drape,section,riseMm,key,keep){
   const attempt=input=>{
     try{const solid=drape(input,riseMm,key);return solid?.status()==='NoError'?solid:null;}
@@ -577,7 +591,7 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     for(const layer of sections){
       const {section,riseMm,name,color,key}=layer;
       progress({percent:54+overlays.length*7,detail:`Building ${name} geometry`});
-      const draped=drapeSection(drape,section,riseMm,key,keep);
+      const draped=drapeLayer(drape,layer,input.state,settings,profile.mask,keep);
       if(!draped)throw new Error(`${name} geometry could not be modeled. Reduce the area or disable this layer.`);
       const {solid}=draped;layer.section=draped.section;
       if(!solid.isEmpty())overlays.push({layer:key,name,color,solid});
@@ -662,7 +676,9 @@ export async function buildModel(engine, state, settings, progress=()=>{},{color
     const volume=fused.volume();
     if (!volumesMatch()) throw new Error('Layer volumes differ from the fused model. Reduce mesh detail and retry.');
     // After the volume check: the loose inserts are smaller than their sockets.
-    const lakePieces=separateLakePieces(engine,materials,profile.levels,lakePieceGap(settings),keep);
+    const decks=sections.filter(layer=>layer.key==='roads'||layer.key==='route').map(layer=>layer.section);
+    const crossings=decks.length?(decks.length===1?decks[0]:keep(engine.CrossSection.union(decks))):null;
+    const lakePieces=separateLakePieces(engine,materials,profile.levels,lakePieceGap(settings),keep,crossings);
     counts.lakePieces=lakePieces.length;
     // Keep the native solids in print coordinates for plate cuts. Reopening a
     // rounded mesh can move shallow material boundaries on a large map.

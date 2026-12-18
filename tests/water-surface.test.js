@@ -510,3 +510,19 @@ test('Lakes above the sea become loose inserts on their own plate, shrunk by the
   assert.match(config3mf,/plater_id" value="2"\/><metadata key="plater_name" value="Lake pieces"/);
   assert.equal((config3mf.match(/<plate>/g)||[]).length,2);
 });
+
+test('A grooved street crosses a lake as a raised deck and splits the lake insert in two',async()=>{
+  const area={...frame,terrainData:{rows:2,cols:2,h:[0,40,0,40],min:0,delta:40},
+    osmData:{waterAreas:[rect(0,0,15,100,0),rect(40,30,80,70,25)],roadLines:[{points:[[20,50],[95,50]],widthMetres:30}]}};
+  const config={...settings,base:4,terrain:true,roads:true,relief:200,roadWidth:200};
+  const raised=await buildModel(engine,area,config),grooved=await buildModel(engine,area,{...config,roadGroove:100,lakePieces:100});
+  const top=(result,name,x,y)=>hits(part(result,name),x,y).at(-1);
+  // Over the lake the deck matches the raised street; on land it stays sunk.
+  near(top(grooved,'Roads',60,50),top(raised,'Roads',60,50),.01);
+  assert.ok(top(grooved,'Roads',60,50)>top(grooved,'Lake 1',60,40));
+  assert.ok(top(grooved,'Roads',90,50)<top(grooved,'Terrain',90,40)-.3);
+  assert.ok(hits(part(grooved,'Terrain'),60,50).every(z=>z<top(grooved,'Roads',60,50)-.5));
+  assert.equal(grooved.parts.filter(p=>p.loose).length,2);
+  assert.deepEqual(hits(part(grooved,'Lake 1'),60,50),[]);
+  assert.deepEqual(hits(part(grooved,'Lake 2'),60,50),[]);
+});
