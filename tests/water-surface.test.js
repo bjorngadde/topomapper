@@ -552,3 +552,18 @@ test('With a land step, a tidal river and its harbour share sea level; a higher 
   for(const [x,y] of [[35,60],[50,50],[95,50]])assert.ok(top(stepped,'Terrain',x,y)>=sea+.5-1e-3);
   near(top(stepped,'Water',85,65),top(plain,'Water',85,65),.002);
 });
+
+test('Join distance pulls a canal just above the lowest water onto its level; a higher pond becomes a piece',async()=>{
+  const row=[0,0,2,10,20],h=[];for(let r=0;r<5;r++)h.push(...row);
+  const area={...frame,terrainData:{rows:5,cols:5,h,min:0,delta:20},
+    osmData:{waterAreas:[{polygons:[[boxRing(0,0,28,100)]],waterProfile:'flowing'},{polygons:[[boxRing(60,0,68,100)]],waterProfile:'flowing'},{polygons:[[boxRing(80,60,90,70)]]}],
+      waterLines:[{points:[[14,0],[14,100]],waterway:'river'},{points:[[64,0],[64,100]],waterway:'canal'}]}};
+  const config={...settings,terrain:true,landStep:100};
+  const near3=await buildModel(engine,area,config),joined=await buildModel(engine,area,{...config,waterJoin:1,lakePieces:100});
+  const top=(result,name,x,y)=>hits(part(result,name),x,y).at(-1);
+  const low=top(joined,'Water',14,50);
+  assert.ok(top(near3,'Water',64,50)>low+.3,'outside the 3 m default the canal follows its own terrain');
+  near(top(joined,'Water',64,50),low,.002);
+  assert.equal(joined.parts.filter(p=>p.loose).length,1);
+  assert.ok(top(joined,'Lake 1',85,65)>low+.5);
+});

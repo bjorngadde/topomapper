@@ -71,18 +71,20 @@ function interiorLevel(polygon,state,geometry){
   samples.sort((a,b)=>a-b);
   return samples[samples.length>>1];
 }
-// With a land step, water near sea level (sea, harbours, a tidal river such as
-// Göta älv) shares one flat datum at 0 m, so a single filament change at that
-// height separates it from all land. Lakes higher up keep their own level.
+// With a land step, the lowest water (sea, harbours, a tidal river such as
+// Göta älv) and everything within the join distance of it share one flat datum,
+// so a single filament change at that height separates it from all land.
+// Higher lakes keep their own level and can become loose pieces.
 export const SEA_LEVEL_MAX_M=3;
-function waterBodies(engine,input,geometry,scale,keep,seaMaxM=0){
+function waterBodies(engine,input,geometry,scale,keep,joinM=0){
   const state=input.state,frame=geometry.getClipPolygon(),C=engine.CrossSection;
   const mask=waterFootprint(engine,input.water,frame,keep);
   if(!mask||!scale)return {bodies:[],mask};
   const flowing=input.water.filter(record=>record.waterProfile==='flowing');
-  const min=state.terrainData.min,sea=seaMaxM&&Number.isFinite(min);
-  const nearSea=(polygon,level)=>sea&&(Number.isFinite(level)?level:interiorLevel(polygon,state,geometry)+min)<=seaMaxM;
-  if(flowing.length===input.water.length&&!sea)return {bodies:[],mask,flowMask:mask};
+  const min=state.terrainData.min,join=joinM>0&&Number.isFinite(min);
+  // Elevation models report the seabed or noise below 0 m inside water.
+  const surface=(polygon,level)=>Number.isFinite(level)?level:Math.max(0,interiorLevel(polygon,state,geometry)+min);
+  if(flowing.length===input.water.length&&!join)return {bodies:[],mask,flowMask:mask};
   const tagged=input.water.flatMap(record=>{
     if(record.waterProfile==='flowing')return [];
     if(Number.isFinite(record.waterLevelM))return [record];
@@ -98,21 +100,16 @@ function waterBodies(engine,input,geometry,scale,keep,seaMaxM=0){
       const fixed=keep(new C(tagged.flatMap(r=>r.polygons.flat()),'NonZero'));
       flowMask=keep(flowMask.subtract(fixed));
     }
-    if(sea){
-      const tidal=flowMask.decompose().map(keep).filter(piece=>nearSea(piece.toPolygons()));
-      if(tidal.length)flowMask=keep(flowMask.subtract(tidal.length===1?tidal[0]:keep(C.union(tidal))));
-      if(flowMask.isEmpty())flowMask=undefined;
-    }
-    levelMask=flowMask?keep(mask.subtract(flowMask)):mask;
+    levelMask=keep(mask.subtract(flowMask));
   }
   const lookup=footprintIndex(tagged,state.wMm,state.hMm),known=new Map(),bodies=[];
   function add(section,level){
     // decompose() returns independent outlines, each with its own holes.
     const polygon=section.toPolygons();
     if(!polygon.length)return;
-    const relative=nearSea(polygon,level)?-min:Number.isFinite(level)&&Number.isFinite(min)
+    const relative=Number.isFinite(level)&&Number.isFinite(min)
       ?level-min:shorelineLevel(polygon,state,geometry,frame);
-    bodies.push({section,polygons:[polygon],relative});
+    bodies.push({section,polygons:[polygon],relative,surface:join?surface(polygon,level):NaN});
   }
   for(const piece of levelMask.decompose()){
     keep(piece);
@@ -147,6 +144,23 @@ function waterBodies(engine,input,geometry,scale,keep,seaMaxM=0){
       for(const body of region.decompose())add(keep(body),level);
     }
     for(const body of remaining.decompose())add(keep(body));
+  }
+  if(join){
+    const rivers=flowMask?flowMask.decompose().map(keep).map(section=>{
+      const polygon=section.toPolygons();return {section,polygon,surface:surface(polygon)};
+    }):[];
+    const surfaces=[...bodies,...rivers].map(b=>b.surface).filter(Number.isFinite);
+    if(surfaces.length){
+      const datum=Math.min(...surfaces),limit=datum+joinM;
+      for(const body of bodies)if(body.surface<=limit)body.relative=datum-min;
+      const joined=rivers.filter(river=>river.surface<=limit&&river.polygon.length);
+      if(joined.length){
+        for(const {section,polygon} of joined)bodies.push({section,polygons:[polygon],relative:datum-min});
+        flowMask=keep(flowMask.subtract(joined.length===1?joined[0].section:keep(C.union(joined.map(r=>r.section)))));
+        if(flowMask.isEmpty())flowMask=undefined;
+        levelMask=flowMask?keep(mask.subtract(flowMask)):mask;
+      }
+    }
   }
   return {bodies,mask,levelMask,flowMask};
 }
@@ -247,7 +261,8 @@ export function modelTerrain(engine,input,settings,options,keep){
   const s=input.state,geometry=createGeometry(s);
   const scale=settings.terrain&&!/^Flat base/i.test(s.terrainData.source??'')
     ?settings.relief/100/metresPerPrintMm(s.renderBbox,s.wMm):0;
-  const {bodies,mask,levelMask,flowMask}=waterBodies(engine,input,geometry,scale,keep,landStepMm(settings)?SEA_LEVEL_MAX_M:0);
+  const {bodies,mask,levelMask,flowMask}=waterBodies(engine,input,geometry,scale,keep,
+    landStepMm(settings)&&scale?Math.max(SEA_LEVEL_MAX_M,(settings.waterJoin??0)/scale):0);
   const lowest=bodies.reduce((lo,b)=>Math.min(lo,b.relative),0);
   const base=settings.base-lowest*scale;
   const demStep=Math.max(s.wMm/Math.max(1,s.terrainData.cols-1),s.hMm/Math.max(1,s.terrainData.rows-1));

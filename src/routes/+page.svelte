@@ -729,11 +729,11 @@
               <p id="model-layer-color-help" class="control-help">Used in the 3D preview and 3MF export.</p>
               {#each Object.entries(MODEL_LAYERS) as [layerKey,layer]}
                 <div data-model-adjustment={layerKey} hidden={layerKey!=='terrain'}>
-                  {#each layer.controls as [key,label,min,max]}
+                  {#each layer.controls as [key,label,min,max,unit='%',step=5]}
                     <div class="model-scale-control">
                       <label class="ui-label" for={'model-'+key}>{label}</label>
-                      <output id={'model-'+key+'-value'} for={'model-'+key}>100%</output>
-                      <input id={'model-'+key} type="range" data-unit="%" {min} {max} step="5" value="100" aria-valuetext="100%">
+                      <output id={'model-'+key+'-value'} for={'model-'+key}>100{unit}</output>
+                      <input id={'model-'+key} type="range" data-unit={unit} {min} {max} {step} value="100" aria-valuetext={'100'+unit}>
                     </div>
                   {/each}
                   <p class="control-help">{layer.help}</p>
