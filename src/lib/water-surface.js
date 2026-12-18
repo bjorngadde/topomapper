@@ -59,12 +59,30 @@ export function waterFootprint(engine,records,frame,keep){
   return keep(cleaned.intersect(keep(new C([frame],'NonZero'))));
 }
 
-function waterBodies(engine,input,geometry,scale,keep){
+// The elevation model carries the real water surface well inside a harbour or
+// estuary, while its shoreline mixes in quays and embankments.
+function interiorLevel(polygon,state,geometry){
+  const {minX,minY,maxX,maxY}=ringBounds(polygon[0]),samples=[];
+  for(let j=0;j<15;j++)for(let i=0;i<15;i++){
+    const x=minX+(i+.5)*(maxX-minX)/15,y=minY+(j+.5)*(maxY-minY)/15;
+    if(onMappedFootprint([polygon],x,y))samples.push(geometry.getZInterpolated(x/state.wMm,y/state.hMm));
+  }
+  if(!samples.length)return Infinity;
+  samples.sort((a,b)=>a-b);
+  return samples[samples.length>>1];
+}
+// With a land step, water near sea level (sea, harbours, a tidal river such as
+// Göta älv) shares one flat datum at 0 m, so a single filament change at that
+// height separates it from all land. Lakes higher up keep their own level.
+export const SEA_LEVEL_MAX_M=3;
+function waterBodies(engine,input,geometry,scale,keep,seaMaxM=0){
   const state=input.state,frame=geometry.getClipPolygon(),C=engine.CrossSection;
   const mask=waterFootprint(engine,input.water,frame,keep);
   if(!mask||!scale)return {bodies:[],mask};
   const flowing=input.water.filter(record=>record.waterProfile==='flowing');
-  if(flowing.length===input.water.length)return {bodies:[],mask,flowMask:mask};
+  const min=state.terrainData.min,sea=seaMaxM&&Number.isFinite(min);
+  const nearSea=(polygon,level)=>sea&&(Number.isFinite(level)?level:interiorLevel(polygon,state,geometry)+min)<=seaMaxM;
+  if(flowing.length===input.water.length&&!sea)return {bodies:[],mask,flowMask:mask};
   const tagged=input.water.flatMap(record=>{
     if(record.waterProfile==='flowing')return [];
     if(Number.isFinite(record.waterLevelM))return [record];
@@ -80,15 +98,20 @@ function waterBodies(engine,input,geometry,scale,keep){
       const fixed=keep(new C(tagged.flatMap(r=>r.polygons.flat()),'NonZero'));
       flowMask=keep(flowMask.subtract(fixed));
     }
-    levelMask=keep(mask.subtract(flowMask));
+    if(sea){
+      const tidal=flowMask.decompose().map(keep).filter(piece=>nearSea(piece.toPolygons()));
+      if(tidal.length)flowMask=keep(flowMask.subtract(tidal.length===1?tidal[0]:keep(C.union(tidal))));
+      if(flowMask.isEmpty())flowMask=undefined;
+    }
+    levelMask=flowMask?keep(mask.subtract(flowMask)):mask;
   }
   const lookup=footprintIndex(tagged,state.wMm,state.hMm),known=new Map(),bodies=[];
   function add(section,level){
     // decompose() returns independent outlines, each with its own holes.
     const polygon=section.toPolygons();
     if(!polygon.length)return;
-    const relative=Number.isFinite(level)&&Number.isFinite(state.terrainData.min)
-      ?level-state.terrainData.min:shorelineLevel(polygon,state,geometry,frame);
+    const relative=nearSea(polygon,level)?-min:Number.isFinite(level)&&Number.isFinite(min)
+      ?level-min:shorelineLevel(polygon,state,geometry,frame);
     bodies.push({section,polygons:[polygon],relative});
   }
   for(const piece of levelMask.decompose()){
@@ -224,7 +247,7 @@ export function modelTerrain(engine,input,settings,options,keep){
   const s=input.state,geometry=createGeometry(s);
   const scale=settings.terrain&&!/^Flat base/i.test(s.terrainData.source??'')
     ?settings.relief/100/metresPerPrintMm(s.renderBbox,s.wMm):0;
-  const {bodies,mask,levelMask,flowMask}=waterBodies(engine,input,geometry,scale,keep);
+  const {bodies,mask,levelMask,flowMask}=waterBodies(engine,input,geometry,scale,keep,landStepMm(settings)?SEA_LEVEL_MAX_M:0);
   const lowest=bodies.reduce((lo,b)=>Math.min(lo,b.relative),0);
   const base=settings.base-lowest*scale;
   const demStep=Math.max(s.wMm/Math.max(1,s.terrainData.cols-1),s.hMm/Math.max(1,s.terrainData.rows-1));

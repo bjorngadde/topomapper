@@ -537,3 +537,18 @@ test('Land step also lifts land above a flowing river when no level water is in 
   assert.ok(top(plain,'Terrain',60)-top(plain,'Water',15)<.5,'the fixture starts with low banks');
   for(const x of [35,60,95])assert.ok(top(stepped,'Terrain',x)>=river+.5-1e-3,`land at ${x} should sit 0.5 mm above the river`);
 });
+
+test('With a land step, a tidal river and its harbour share sea level; a higher pond keeps its own',async()=>{
+  const row=[0,0,2,10,20],h=[];for(let r=0;r<5;r++)h.push(...row);
+  const area={...frame,terrainData:{rows:5,cols:5,h,min:0,delta:20},
+    osmData:{waterAreas:[{polygons:[[boxRing(0,0,28,100)]],waterProfile:'flowing'},{polygons:[[boxRing(28,10,45,30)]]},{polygons:[[boxRing(80,60,90,70)]]}],
+      waterLines:[{points:[[14,0],[14,100]],waterway:'river'}]}};
+  const config={...settings,terrain:true};
+  const plain=await buildModel(engine,area,config),stepped=await buildModel(engine,area,{...config,landStep:100});
+  const top=(result,name,x,y)=>hits(part(result,name),x,y).at(-1);
+  const sea=top(stepped,'Water',14,50);
+  near(top(stepped,'Water',38,20),sea,.002);
+  assert.ok(top(plain,'Water',38,20)>sea+.05,'without the step the harbour uses its own estimate');
+  for(const [x,y] of [[35,60],[50,50],[95,50]])assert.ok(top(stepped,'Terrain',x,y)>=sea+.5-1e-3);
+  near(top(stepped,'Water',85,65),top(plain,'Water',85,65),.002);
+});
